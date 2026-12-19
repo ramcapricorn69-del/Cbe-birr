@@ -1,4 +1,4 @@
-name: Build & Package Android APKs
+name: Build CBEBirr Plus Banking APK
 
 on:
   push:
@@ -15,15 +15,15 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-apk-v2-${{ github.ref }}
+  group: build-cbebirr-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build-and-verify:
-    name: Build Next.js & Verify APKs
+    name: Build cbebirr-plus.apk
     if: "github.event_name == 'workflow_dispatch' || (github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, 'update built APKs') && !contains(github.event.head_commit.message, 'Update built APKs'))"
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
 
     steps:
       - name: Checkout Repository
@@ -37,7 +37,7 @@ jobs:
           node-version: 20
 
       - name: Install Dependencies
-        run: npm install --no-audit --prefer-offline
+        run: npm install --no-audit
 
       - name: Cache Gradle Packages
         uses: actions/cache@v4
@@ -49,59 +49,38 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Build Next.js Applet
+      - name: Build cbebirr-plus.apk
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1
           NODE_ENV: production
+          TARGET_APK: cbebirr
 
-      - name: Verify APK Binaries
+      - name: Verify APK Binary
         run: |
-          echo "Verifying APK files in public/..."
           test -f public/cbebirr-plus.apk || { echo "Missing cbebirr-plus.apk"; exit 1; }
-          test -f public/dashen-superapp.apk || { echo "Missing dashen-superapp.apk"; exit 1; }
-          test -f public/SamsungMessages.apk || { echo "Missing SamsungMessages.apk"; exit 1; }
-          test -f public/SamsungDialer.apk || { echo "Missing SamsungDialer.apk"; exit 1; }
-          test -f public/CBESupport.apk || { echo "Missing CBESupport.apk"; exit 1; }
-          test -f public/DownloadAPK.apk || { echo "Missing DownloadAPK.apk"; exit 1; }
           test -f public/apk-version.json || { echo "Missing apk-version.json"; exit 1; }
           STAMP="$(unzip -p public/cbebirr-plus.apk assets/web/build-stamp.txt 2>/dev/null || true)"
           echo "cbebirr-plus.apk build-stamp.txt: ${STAMP}"
           test -n "${STAMP}" || { echo "cbebirr-plus.apk missing assets/web/build-stamp.txt"; exit 1; }
-          DASHEN_STAMP="$(unzip -p public/dashen-superapp.apk assets/web/build-stamp.txt 2>/dev/null || true)"
-          echo "dashen-superapp.apk build-stamp.txt: ${DASHEN_STAMP}"
-          test -n "${DASHEN_STAMP}" || { echo "dashen-superapp.apk missing assets/web/build-stamp.txt"; exit 1; }
-          DL_STAMP="$(unzip -p public/SamsungDialer.apk assets/web/build-stamp.txt 2>/dev/null || true)"
-          echo "SamsungDialer.apk build-stamp.txt: ${DL_STAMP}"
-          test -n "${DL_STAMP}" || { echo "SamsungDialer.apk missing assets/web/build-stamp.txt"; exit 1; }
-          SUP_STAMP="$(unzip -p public/CBESupport.apk assets/web/build-stamp.txt 2>/dev/null || true)"
-          echo "CBESupport.apk build-stamp.txt: ${SUP_STAMP}"
-          test -n "${SUP_STAMP}" || { echo "CBESupport.apk missing assets/web/build-stamp.txt"; exit 1; }
-          DOWN_STAMP="$(unzip -p public/DownloadAPK.apk assets/web/build-stamp.txt 2>/dev/null || true)"
-          echo "DownloadAPK.apk build-stamp.txt: ${DOWN_STAMP}"
-          test -n "${DOWN_STAMP}" || { echo "DownloadAPK.apk missing assets/web/build-stamp.txt"; exit 1; }
           cat public/apk-version.json
-          ls -lh public/*.apk
+          ls -lh public/cbebirr-plus.apk
 
-      - name: Upload APKs as Build Artifacts
+      - name: Upload APK as Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CBEBirr-and-SamsungMessages-APKs
+          name: CBEBirr-Plus-APK
           path: |
             public/cbebirr-plus.apk
-            public/dashen-superapp.apk
-            public/SamsungMessages.apk
-            public/SamsungDialer.apk
-            public/CBESupport.apk
-            public/DownloadAPK.apk
+            public/apk-version.json
           retention-days: 30
 
-      - name: Commit & Push Updated APKs to Repo
+      - name: Commit & Push Updated APK to Repo
         if: "github.event_name == 'push' || github.event_name == 'workflow_dispatch'"
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f public/cbebirr-plus.apk public/dashen-superapp.apk public/SamsungMessages.apk public/SamsungDialer.apk public/CBESupport.apk public/DownloadAPK.apk public/apk-version.json
+          git add -f public/cbebirr-plus.apk public/apk-version.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(apk) update built APKs (run #${{ github.run_number }})"
             git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
@@ -110,7 +89,7 @@ jobs:
             echo "No APK changes to commit."
           fi
 
-      - name: Publish GitHub Release with Built APKs
+      - name: Publish GitHub Release
         if: "github.event_name == 'push' || github.event_name == 'workflow_dispatch'"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -123,13 +102,8 @@ jobs:
           sleep 2
           gh release create "${RELEASE_TAG}" \
             public/cbebirr-plus.apk \
-            public/dashen-superapp.apk \
-            public/SamsungMessages.apk \
-            public/SamsungDialer.apk \
-            public/CBESupport.apk \
-            public/DownloadAPK.apk \
             public/apk-version.json \
             --target "${TARGET_SHA}" \
-            --title "Latest Banking, Messages, Dialer, Support+Control & DownloadAPK APKs" \
-            --notes "Built APKs from workflow run #${{ github.run_number }} (${TARGET_SHA})." \
+            --title "Latest CBEBirr Plus Banking APK" \
+            --notes "Built cbebirr-plus.apk from workflow run #${{ github.run_number }} (${TARGET_SHA})." \
             --latest
